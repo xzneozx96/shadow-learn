@@ -1,3 +1,4 @@
+import type { ServerConfig, ServerKeyProvider } from '@/features/settings/api/config'
 import type { Provider, ProviderKeyState } from '@/features/settings/api/keys'
 import type { Locale, TranslationKey } from '@/shared/lib/i18n'
 import { Save } from 'lucide-react'
@@ -7,6 +8,7 @@ import { Layout } from '@/app/Layout'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useI18n } from '@/app/providers/I18nContext'
 import { getSettings, updateSettings } from '@/db'
+import { activeServerKeys, getServerConfig, usesAccountKey } from '@/features/settings/api/config'
 import { listKeys, removeKey, saveKey } from '@/features/settings/api/keys'
 import { VoiceSelector } from '@/features/settings/ui/VoiceSelector'
 import { INTERFACE_LANGUAGES, LANGUAGES } from '@/shared/lib/constants'
@@ -20,6 +22,44 @@ const PROVIDER_LABELS: Record<Provider, TranslationKey> = {
   openrouter: 'settings.provider.openrouter',
   azure_speech: 'settings.provider.azureSpeech',
   google: 'settings.provider.google',
+}
+
+const PROVIDER_USES: Record<Provider, TranslationKey> = {
+  openrouter: 'settings.keyUse.openrouter',
+  azure_speech: 'settings.keyUse.azureSpeech',
+  google: 'settings.keyUse.google',
+}
+
+const SERVER_KEY_LABELS: Record<ServerKeyProvider, TranslationKey> = {
+  alibaba: 'settings.provider.alibaba',
+  deepgram: 'settings.provider.deepgram',
+  minimax: 'settings.provider.minimax',
+}
+
+const SERVER_KEY_USES: Record<ServerKeyProvider, TranslationKey> = {
+  alibaba: 'settings.keyUse.alibaba',
+  deepgram: 'settings.keyUse.deepgram',
+  minimax: 'settings.keyUse.minimax',
+}
+
+/** A key only the server's env can set: shown with its status, never editable here. */
+function ServerKeyRow({ provider, configured }: { provider: ServerKeyProvider, configured: boolean }) {
+  const { t } = useI18n()
+  return (
+    <div className="space-y-1" data-testid={`server-key-${provider}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">{t(SERVER_KEY_LABELS[provider])}</span>
+        <span className="text-xs text-muted-foreground">
+          {configured ? t('settings.keyStatus.env') : t('settings.keyStatus.none')}
+        </span>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {t(SERVER_KEY_USES[provider])}
+        {' · '}
+        {t('settings.serverKeyHint')}
+      </p>
+    </div>
+  )
 }
 
 function ProviderKeyRow({ state, onSaved, onRemoved }: {
@@ -75,6 +115,7 @@ function ProviderKeyRow({ state, onSaved, onRemoved }: {
         <label className="text-sm font-medium" htmlFor={`key-${state.provider}`}>{t(PROVIDER_LABELS[state.provider])}</label>
         <span className="text-xs text-muted-foreground">{status}</span>
       </div>
+      <p className="text-xs text-muted-foreground">{t(PROVIDER_USES[state.provider])}</p>
       <div className="flex gap-2">
         <Input
           id={`key-${state.provider}`}
@@ -113,10 +154,16 @@ function ProviderKeysCard() {
   const { t } = useI18n()
   const [states, setStates] = useState<ProviderKeyState[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [config, setConfig] = useState<ServerConfig | null>(null)
 
   useEffect(() => {
     listKeys().then(setStates, () => setLoadFailed(true))
+    // Without the config the card still works: every key row shows, and no server rows.
+    getServerConfig().then(setConfig, () => setConfig(null))
   }, [])
+
+  // Hide keys the server would not use, e.g. OpenRouter and Google while Alibaba serves those features.
+  const visibleStates = states?.filter(s => usesAccountKey(config, s.provider))
 
   function replace(next: ProviderKeyState) {
     setStates(prev => prev?.map(s => s.provider === next.provider ? next : s) ?? null)
@@ -133,7 +180,10 @@ function ProviderKeysCard() {
       </CardHeader>
       <CardContent className="space-y-5">
         {loadFailed && <p className="text-sm text-destructive">{t('settings.failedToLoadKeys')}</p>}
-        {states?.map(state => (
+        {config && activeServerKeys(config).map(provider => (
+          <ServerKeyRow key={provider} provider={provider} configured={config.server_keys[provider]} />
+        ))}
+        {visibleStates?.map(state => (
           <ProviderKeyRow key={state.provider} state={state} onSaved={replace} onRemoved={reload} />
         ))}
       </CardContent>

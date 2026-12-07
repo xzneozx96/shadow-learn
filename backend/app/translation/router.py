@@ -6,9 +6,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from app.keys.models import Provider
+from app.shared import llm
 from app.keys.service import ProviderKeys
-from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
 from app.shared.language_config import get_language_config
 
@@ -146,9 +145,9 @@ def _build_generate_prompt(req: GenerateRequest) -> str:
 async def generate_sentences(req: GenerateRequest, keys: ProviderKeys):
     prompt = _build_generate_prompt(req)
     lang_cfg = get_language_config(req.source_language)
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
     payload = {
-        "model": settings.openrouter_structured_model,
+        "model": llm.structured_model(),
         "messages": [
             {"role": "system", "content": f"You are a {lang_cfg['language_name']} teacher creating translation exercises."},
             {"role": "user", "content": prompt},
@@ -164,9 +163,9 @@ async def generate_sentences(req: GenerateRequest, keys: ProviderKeys):
     async def _call() -> dict:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         resp.raise_for_status()
         body = resp.json()
@@ -229,9 +228,9 @@ def _build_evaluate_prompt(req: EvaluateRequest) -> str:
 @router.post("/evaluate", response_model=EvaluateResponse)
 async def evaluate_translation(req: EvaluateRequest, keys: ProviderKeys):
     prompt = _build_evaluate_prompt(req)
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
     payload = {
-        "model": settings.openrouter_structured_model,
+        "model": llm.structured_model(),
         "messages": [
             {"role": "system", "content": "You are a language teacher evaluating student translations."},
             {"role": "user", "content": prompt},
@@ -250,9 +249,9 @@ async def evaluate_translation(req: EvaluateRequest, keys: ProviderKeys):
     async def _call() -> dict:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         resp.raise_for_status()
         body = resp.json()

@@ -34,6 +34,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/speak")
 
 
+async def _speak_google_key(keys: ProviderKeys) -> str | None:
+    """The account's Google key, or None when Alibaba serves Speak and needs none."""
+    if settings.speak_provider == "alibaba":
+        return None
+    return (await keys(Provider.google)).value
+
+
 class VocabItemResponse(BaseModel):
     term: str
     meaning: str
@@ -197,7 +204,7 @@ async def session_start(
                 persona_id=request.persona_id,
                 language=request.target_language,
                 level=request.proficiency_level,
-                google_key=(await keys(Provider.google)).value,
+                google_key=await _speak_google_key(keys),
                 situation_id=request.situation_id,
                 force_regenerate=request.force_regenerate,
                 interface_language=request.interface_language,
@@ -297,7 +304,7 @@ async def generate_situation(
             persona_id=request.persona_id,
             language=request.language,
             level=request.level,
-            google_key=(await keys(Provider.google)).value,
+            google_key=await _speak_google_key(keys),
             interface_language=request.interface_language,
         )
     except GenerationError as e:

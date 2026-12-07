@@ -15,7 +15,9 @@ from app.lessons.services.youtube_subtitles import (
     parse_vtt_to_segments,
     pick_manual_subtitle,
 )
+from app.settings import settings
 from app.transcription.services.transcription_deepgram import DeepgramSTTProvider
+from app.transcription.services.transcription_factory import get_stt_provider
 from app.transcription.services.transcription_provider import TranscriptionKeys
 
 logger = logging.getLogger(__name__)
@@ -152,11 +154,15 @@ async def kick_off_stt_job(video_id: str) -> str | None:
     keyed-job index: if a job is already processing or complete for this
     video, returns its job_id instead of spawning a duplicate.
     """
-    # Tips always use Deepgram, regardless of the global SHADOWLEARN_STT_PROVIDER
-    # setting — Deepgram is the cheapest + fastest path for Tips short-form content,
-    # and we want Tips behavior to stay predictable even when lessons swap providers.
+    # Tips use Deepgram whenever its key is set, regardless of the global
+    # SHADOWLEARN_STT_PROVIDER setting — Deepgram is the cheapest + fastest path for
+    # Tips short-form content. Without a Deepgram key, Tips use the Alibaba provider
+    # when lessons do, since it also returns word timings.
     try:
-        stt_provider = DeepgramSTTProvider()
+        if not settings.deepgram_api_key and settings.stt_provider.lower() == "alibaba":
+            stt_provider = get_stt_provider(settings)
+        else:
+            stt_provider = DeepgramSTTProvider()
     except Exception:
         logger.warning(
             "kick_off_stt_job: Deepgram unavailable, cannot transcribe video_id=%s",

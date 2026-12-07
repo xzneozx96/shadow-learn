@@ -27,10 +27,10 @@ A Chinese language learning platform built around the **shadowing technique**. U
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, shadcn/ui |
 | State | Context API + custom hooks over the backend API |
 | Backend | FastAPI, Python 3.12, uv, SQLAlchemy + Alembic |
-| Storage | Postgres (records), MinIO / S3 (media) |
-| Transcription | Deepgram (default) or Azure Speech |
-| TTS | Azure Neural TTS (default) or Minimax |
-| Translation / LLM | OpenRouter (Qwen, etc.) |
+| Storage | Postgres (records), SeaweedFS / S3 (media) |
+| Transcription | Deepgram (default), Azure Speech, or Alibaba Model Studio |
+| TTS | Minimax (default) or Azure Neural TTS |
+| Translation / LLM | OpenRouter (default) or Alibaba Model Studio (Qwen) |
 | Deployment | Docker Compose or split (Vercel + HF Spaces) |
 
 ---
@@ -185,7 +185,8 @@ ShadowLearn uses third-party APIs for speech and AI features. The operator sets 
 
 | Key | Where to get it | Required? |
 |---|---|---|
-| **OpenRouter** | [openrouter.ai/keys](https://openrouter.ai/keys) | Yes — translation, LLM chat, quiz generation |
+| **OpenRouter** | [openrouter.ai/keys](https://openrouter.ai/keys) | Yes, unless `SHADOWLEARN_LLM_PROVIDER=alibaba` — translation, LLM chat, quiz generation |
+| **Alibaba Model Studio (DashScope)** | [Model Studio console](https://modelstudio.console.alibabacloud.com) → API keys | Only with `SHADOWLEARN_LLM_PROVIDER=alibaba` or `SHADOWLEARN_STT_PROVIDER=alibaba`; server env key only |
 | **Deepgram** | [console.deepgram.com](https://console.deepgram.com) | Yes (default STT) |
 | **Azure Speech key + region** | [Azure portal](https://portal.azure.com) → Azure AI Services | Yes (default TTS + optional STT) |
 | **Minimax** | [minimax.io](https://minimax.io) | Only if using Minimax TTS |

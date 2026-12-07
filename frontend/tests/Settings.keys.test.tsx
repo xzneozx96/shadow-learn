@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { ServerConfig } from '@/features/settings/api/config'
 import type { ProviderKeyState } from '@/features/settings/api/keys'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -18,6 +19,7 @@ vi.mock('@/shared/lib/api', async (importOriginal) => {
 })
 
 let server: Record<string, ProviderKeyState>
+let config: ServerConfig | null
 
 function state(provider: ProviderKeyState['provider']): ProviderKeyState {
   return server[provider]
@@ -27,6 +29,8 @@ function fakeApiFetch(path: string, init?: RequestInit): Promise<Response> {
   const method = init?.method ?? 'GET'
   if (path === '/api/keys' && method === 'GET')
     return Promise.resolve(Response.json(Object.values(server)))
+  if (path === '/api/config' && method === 'GET')
+    return config ? Promise.resolve(Response.json(config)) : Promise.resolve(new Response(null, { status: 500 }))
   const provider = path.split('/').pop() as ProviderKeyState['provider']
   if (method === 'PUT') {
     const { value, region } = JSON.parse(init!.body as string)
@@ -46,7 +50,7 @@ function row(provider: string) {
 
 async function renderSettings() {
   render(<Settings />)
-  await screen.findByTestId('provider-key-google')
+  await screen.findByTestId('provider-key-azure_speech')
 }
 
 beforeEach(() => {
@@ -55,7 +59,46 @@ beforeEach(() => {
     azure_speech: { provider: 'azure_speech', source: 'none', last4: null, region: null },
     google: { provider: 'google', source: 'none', last4: null, region: null },
   }
+  config = null
   vi.mocked(apiFetch).mockReset().mockImplementation(fakeApiFetch)
+})
+
+describe('settings with server-only providers', () => {
+  it('hides the OpenRouter key and shows Alibaba and Minimax as server keys when the server uses them', async () => {
+    config = {
+      llm_provider: 'alibaba',
+      speak_provider: 'alibaba',
+      stt_provider: 'alibaba',
+      tts_provider: 'minimax',
+      server_keys: { alibaba: true, deepgram: false, minimax: false },
+    }
+    await renderSettings()
+
+    await screen.findByTestId('server-key-alibaba')
+    expect(screen.queryByTestId('provider-key-openrouter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('provider-key-google')).not.toBeInTheDocument()
+    expect(screen.getByTestId('provider-key-azure_speech')).toBeInTheDocument()
+    expect(within(screen.getByTestId('server-key-alibaba')).getByText('Using shared key')).toBeInTheDocument()
+    expect(within(screen.getByTestId('server-key-minimax')).getByText('Not configured')).toBeInTheDocument()
+    expect(screen.queryByTestId('server-key-deepgram')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('server-key-alibaba')).queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('keeps the OpenRouter key when the server uses OpenRouter', async () => {
+    config = {
+      llm_provider: 'openrouter',
+      speak_provider: 'google',
+      stt_provider: 'deepgram',
+      tts_provider: 'azure',
+      server_keys: { alibaba: false, deepgram: true, minimax: false },
+    }
+    await renderSettings()
+
+    await screen.findByTestId('server-key-deepgram')
+    expect(screen.getByTestId('provider-key-openrouter')).toBeInTheDocument()
+    expect(screen.getByTestId('provider-key-google')).toBeInTheDocument()
+    expect(screen.queryByTestId('server-key-alibaba')).not.toBeInTheDocument()
+  })
 })
 
 describe('settings provider keys card', () => {

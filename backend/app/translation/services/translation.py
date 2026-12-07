@@ -7,6 +7,7 @@ from typing import List
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from app.shared import llm
 from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
 from app.shared.language_config import get_language_config
@@ -110,18 +111,18 @@ async def _translate_batch(
     async def _call() -> dict:
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": settings.openrouter_structured_model,
+                json=llm.adapt_payload({
+                    "model": llm.structured_model(),
                     "messages": [{"role": "user", "content": prompt}],
                     "response_format": response_format,
                     "temperature": 0.5,
                     "reasoning": {"effort": "none"},
-                },
+                }),
             )
         response.raise_for_status()
         data = response.json()

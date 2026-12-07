@@ -24,7 +24,11 @@ def get_stt_provider(settings: Settings) -> STTProvider:
         from app.transcription.services.transcription_gladia import GladiaSTTProvider
         return GladiaSTTProvider()
 
+    if provider == "alibaba":
+        from app.transcription.services.transcription_alibaba import AlibabaSTTProvider
+        return AlibabaSTTProvider()
+
     raise ValueError(
         f"Unknown STT provider: '{settings.stt_provider}'. "
-        "Set SHADOWLEARN_STT_PROVIDER to 'deepgram', 'azure', or 'gladia'."
+        "Set SHADOWLEARN_STT_PROVIDER to 'deepgram', 'azure', 'gladia', or 'alibaba'."
     )

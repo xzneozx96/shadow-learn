@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from openai import APIStatusError, AsyncOpenAI, RateLimitError
 from pydantic import BaseModel, ConfigDict
 
-from app.keys.models import Provider
+from app.shared import llm
 from app.keys.service import ProviderKeys
 from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
@@ -272,6 +272,9 @@ async def _stream_agent(stream, stitch_message_id: str | None = None):
 
                     # Reasoning content (thinking tokens) — only before block is closed
                     reasoning_delta = getattr(delta, "reasoning", None)
+                    if reasoning_delta is None:
+                        # DashScope streams thinking as reasoning_content.
+                        reasoning_delta = getattr(delta, "reasoning_content", None)
                     if reasoning_delta is not None and not reasoning_finished:
                         if not reasoning_started:
                             yield fmt({"type": "reasoning-start", "id": reasoning_stream_id})
@@ -527,19 +530,20 @@ async def agent_chat(request: AgentRequest, keys: ProviderKeys) -> StreamingResp
         raise HTTPException(status_code=400, detail="messages must not be empty")
 
     client = AsyncOpenAI(
-        api_key=(await keys(Provider.openrouter)).value,
-        base_url=settings.openrouter_base_url,
+        api_key=await llm.api_key(keys),
+        base_url=llm.base_url(),
     )
 
     has_images = _messages_contain_image(request.messages)
-    vision_model = settings.openrouter_vision_model
+    vision_model = llm.vision_model()
 
     if has_images and vision_model:
         logger.info(f"[agent_chat] Image detected — routing to vision model: {vision_model}")
         primary = vision_model
     else:
-        primary = request.model or settings.openrouter_agent_model
-    cascade = [primary, *settings.openrouter_fallback_models]
+        # request.model names an OpenRouter model, so Alibaba ignores it.
+        primary = (None if llm.is_alibaba() else request.model) or llm.agent_model()
+    cascade = [primary, *llm.fallback_models()]
     # Deduplicate preserving order
     seen: set[str] = set()
     unique_cascade = [m for m in cascade if not (m in seen or seen.add(m))]  # type: ignore[func-returns-value]
@@ -551,7 +555,7 @@ async def agent_chat(request: AgentRequest, keys: ProviderKeys) -> StreamingResp
         # Ask OpenRouter for a trailing usage chunk so we can observe prompt-cache
         # hit rate (cached_tokens) — see _stream_agent logging.
         "stream_options": {"include_usage": True},
-        "extra_body": {
+        "extra_body": llm.adapt_payload({
             # Prompt cache key for OpenRouter sticky routing + prefix caching.
             # Same thread_id across turns = same cache shard.
             "prompt_cache_key": request.thread_id or "default",
@@ -566,7 +570,7 @@ async def agent_chat(request: AgentRequest, keys: ProviderKeys) -> StreamingResp
                 # Fallbacks still kick in if it's unavailable (they just won't cache).
                 "order": ["DeepSeek"],
             },
-        },
+        }),
         "messages": openai_messages,
         "max_tokens": settings.openrouter_agent_max_tokens,
     }
@@ -705,10 +709,10 @@ def _build_summary_messages(messages: list[ClientMessage], system_prompt: str) -
 
 @router.post("/summarize", response_model=SummarizeResponse)
 async def summarize_thread(req: SummarizeRequest, keys: ProviderKeys) -> SummarizeResponse:
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
     openai_messages = _build_summary_messages(req.messages, _build_summarizer_system(req.locale))
     payload = {
-        "model": settings.openrouter_structured_model,
+        "model": llm.structured_model(),
         "messages": openai_messages,
         "temperature": 0.5,
         "response_format": _SUMMARY_JSON_SCHEMA,
@@ -719,9 +723,9 @@ async def summarize_thread(req: SummarizeRequest, keys: ProviderKeys) -> Summari
     async def _call() -> SummarizeResponse:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         resp.raise_for_status()
         body = resp.json()

@@ -24,6 +24,11 @@ os.environ.setdefault("SHADOWLEARN_JWT_SECRET", "test-access-secret-" + "a" * 32
 os.environ.setdefault("SHADOWLEARN_JWT_REFRESH_SECRET", "test-refresh-secret-" + "b" * 32)
 os.environ["SHADOWLEARN_SMTP_HOST"] = ""
 os.environ.setdefault("SHADOWLEARN_ENCRYPTION_KEY", Fernet.generate_key().decode())
+# backend/.env may switch the running app to other providers; tests expect the defaults.
+os.environ["SHADOWLEARN_LLM_PROVIDER"] = "openrouter"
+os.environ["SHADOWLEARN_STT_PROVIDER"] = "deepgram"
+os.environ["SHADOWLEARN_SPEAK_PROVIDER"] = "google"
+os.environ["SHADOWLEARN_DASHSCOPE_API_KEY"] = ""
 
 from app.accounts.deps import current_active_user
 from app.accounts.models import User

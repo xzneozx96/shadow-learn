@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useI18n } from '@/app/providers/I18nContext'
 import { getSettings } from '@/db'
+import { getServerConfig } from '@/features/settings/api/config'
 import { listKeys } from '@/features/settings/api/keys'
 import { SpeakSessionProvider } from '@/features/speak/application/SpeakSessionContext'
 import { useSpeakSession } from '@/features/speak/application/useSpeakSession'
@@ -71,10 +72,13 @@ export function PracticeSpeakingModal({ open, onClose }: PracticeSpeakingModalPr
   useEffect(() => {
     if (!open)
       return
-    listKeys().then(
-      keys => setHasGoogleKey(keys.some(k => k.provider === 'google' && k.source !== 'none')),
-      () => {},
-    )
+    // Speak needs the Google key, unless the server runs Speak on Alibaba with its own key.
+    Promise.allSettled([getServerConfig(), listKeys()]).then(([config, keys]) => {
+      if (config.status === 'fulfilled' && config.value.speak_provider === 'alibaba')
+        setHasGoogleKey(config.value.server_keys.alibaba)
+      else if (keys.status === 'fulfilled')
+        setHasGoogleKey(keys.value.some(k => k.provider === 'google' && k.source !== 'none'))
+    })
   }, [open])
 
   const handleAbandonedSession = useCallback(async () => {

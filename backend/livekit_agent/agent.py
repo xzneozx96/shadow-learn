@@ -20,8 +20,10 @@ from agents import PersonaAgent, start_observer
 from dotenv import load_dotenv
 from livekit import agents, rtc
 from livekit.agents import AgentServer, AgentSession, JobProcess, room_io
-from livekit.plugins import google, noise_cancellation, silero, speechmatics
+from livekit.plugins import google, noise_cancellation, openai, silero, speechmatics
 from userdata import SpeakSessionData
+
+import alibaba
 
 load_dotenv(Path(__file__).parent / ".env")
 
@@ -40,6 +42,24 @@ async def fetch_google_key(session_id: str) -> str:
     return body["google_key"]
 
 
+async def fetch_provider_config(session_id: str) -> dict:
+    """Which provider serves this session (google or alibaba), with its key and models."""
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(
+            f"{os.environ['SHADOWLEARN_BACKEND_URL']}/api/internal/speak-sessions/{session_id}/provider",
+            headers={"Authorization": f"Bearer {os.environ['INTERNAL_TOKEN']}"},
+        )
+    response.raise_for_status()
+    body = response.json()
+    logger.info(f"[SESSION] provider={body['provider']} key source={body['source']}")
+    return body
+
+
+# Speechmatics ended a turn after 1.5 s of silence so learners can pause mid-sentence.
+# The Alibaba path cuts turns with Silero VAD instead; its 0.55 s default would cut them off.
+ALIBABA_TURN_SILENCE_SECONDS = 1.2
+
+
 def prewarm(proc: JobProcess) -> None:
     # Strip inherited StreamHandler from child process root logger.
     # Child has both StreamHandler (writes stderr directly) and LogQueueHandler
@@ -51,6 +71,7 @@ def prewarm(proc: JobProcess) -> None:
             root.removeHandler(h)
 
     proc.userdata["vad"] = silero.VAD.load()
+    proc.userdata["vad_patient"] = silero.VAD.load(min_silence_duration=ALIBABA_TURN_SILENCE_SECONDS)
 
 
 # Initialize the LiveKit agent server
@@ -108,8 +129,7 @@ async def shadowlearn_session(ctx: agents.JobContext):
     situation_id = session_info.get("situation_id", "casual_chat")
     target_language = session_info.get("target_language", "zh-CN")
 
-    google_key = await fetch_google_key(session_info["session_id"])
-    speechmatics_key = os.getenv("SPEECHMATICS_API_KEY", "")
+    provider = await fetch_provider_config(session_info["session_id"])
 
     # System prompt and voice
     system_prompt_encoded = session_info.get("system_prompt", "")
@@ -168,55 +188,11 @@ async def shadowlearn_session(ctx: agents.JobContext):
         elif k == "proficiency_level":
             userdata.proficiency_level = v
 
-    if not speechmatics_key:
-        raise RuntimeError("speechmatics_key required")
-
-    llm = google.LLM(
-        model="gemini-3.1-flash-lite",
-        api_key=google_key,
-    )
-
-    tts = google.beta.GeminiTTS(
-        model="gemini-3.1-flash-tts-preview",
-        voice_name=voice_id,
-        api_key=google_key,
-        instructions="Speak naturally and expressively as the character.",
-    )
-
-    # Speechmatics expects raw "cmn" for Mandarin, but livekit.agents.LanguageCode
-    # normalizes "cmn" -> "zh" via the hard-coded ISO_639_3_TO_1 map in
-    # livekit-agents/_language_data.py (introduced in PR #4926). Compound BCP-47
-    # tags like "cmn-Hans-CN" preserve the subtag through normalization but
-    # Speechmatics' server rejects compound forms with "lang pack not supported".
-    # Workaround: pass a placeholder to the constructor, then mutate
-    # _stt_options.language post-init with the raw "cmn" str. _prepare_config
-    # reads opts.language directly, bypassing LanguageCode wrapping.
-    _SM_LANG = {"zh-CN": "cmn", "en": "en", "ja": "ja"}
-    sm_lang = _SM_LANG.get(target_language, "en")
-
-    stt_model = speechmatics.STT(
-        api_key=speechmatics_key,
-        language="en",  # placeholder; overridden below
-        turn_detection_mode=speechmatics.TurnDetectionMode.FIXED,
-        end_of_utterance_silence_trigger=1.5,
-        end_of_utterance_max_delay=5.0,
-    )
-    stt_model._stt_options.language = sm_lang  # type: ignore[assignment]
-
-    session = AgentSession[SpeakSessionData](
-        userdata=userdata,
-        llm=llm,
-        tts=tts,
-        vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
-        stt=stt_model,
-    )
-
-    # Start Observer agent in parallel
-    # Use separate LLM for observer (can be different model)
-    observer_llm = google.LLM(
-        model="gemini-3.1-flash-lite",
-        api_key=google_key,
-    )
+    if provider["provider"] == "alibaba":
+        system_prompt += alibaba.SPOKEN_REPLY_RULES
+        session, observer_llm = _alibaba_session(provider, userdata, voice_id, target_language, ctx)
+    else:
+        session, observer_llm = _google_session(provider["google_key"], userdata, voice_id, target_language, ctx)
 
     # Pass ctx.room directly so the observer can deliver RPC without going through
     # session.room_io (which becomes unavailable after session.shutdown()).
@@ -262,6 +238,91 @@ async def shadowlearn_session(ctx: agents.JobContext):
             ),
         ),
     )
+
+def _google_session(google_key: str, userdata: SpeakSessionData, voice_id: str, target_language: str, ctx: agents.JobContext):
+    """Gemini for the conversation, observer and voice; Speechmatics for the learner's speech."""
+    speechmatics_key = os.getenv("SPEECHMATICS_API_KEY", "")
+    if not speechmatics_key:
+        raise RuntimeError("speechmatics_key required")
+
+    llm = google.LLM(
+        model="gemini-3.1-flash-lite",
+        api_key=google_key,
+    )
+
+    tts = google.beta.GeminiTTS(
+        model="gemini-3.1-flash-tts-preview",
+        voice_name=voice_id,
+        api_key=google_key,
+        instructions="Speak naturally and expressively as the character.",
+    )
+
+    # Speechmatics expects raw "cmn" for Mandarin, but livekit.agents.LanguageCode
+    # normalizes "cmn" -> "zh" via the hard-coded ISO_639_3_TO_1 map in
+    # livekit-agents/_language_data.py (introduced in PR #4926). Compound BCP-47
+    # tags like "cmn-Hans-CN" preserve the subtag through normalization but
+    # Speechmatics' server rejects compound forms with "lang pack not supported".
+    # Workaround: pass a placeholder to the constructor, then mutate
+    # _stt_options.language post-init with the raw "cmn" str. _prepare_config
+    # reads opts.language directly, bypassing LanguageCode wrapping.
+    _SM_LANG = {"zh-CN": "cmn", "en": "en", "ja": "ja"}
+    sm_lang = _SM_LANG.get(target_language, "en")
+
+    stt_model = speechmatics.STT(
+        api_key=speechmatics_key,
+        language="en",  # placeholder; overridden below
+        turn_detection_mode=speechmatics.TurnDetectionMode.FIXED,
+        end_of_utterance_silence_trigger=1.5,
+        end_of_utterance_max_delay=5.0,
+    )
+    stt_model._stt_options.language = sm_lang  # type: ignore[assignment]
+
+    session = AgentSession[SpeakSessionData](
+        userdata=userdata,
+        llm=llm,
+        tts=tts,
+        vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
+        stt=stt_model,
+    )
+    observer_llm = google.LLM(
+        model="gemini-3.1-flash-lite",
+        api_key=google_key,
+    )
+    return session, observer_llm
+
+
+def _alibaba_session(provider: dict, userdata: SpeakSessionData, voice_id: str, target_language: str, ctx: agents.JobContext):
+    """Qwen for the conversation and observer, Qwen ASR for the learner's speech, Qwen TTS for the voice."""
+    api_key, base_url = provider["api_key"], provider["base_url"]
+
+    def _llm(model: str) -> openai.LLM:
+        return openai.LLM(
+            model=model,
+            api_key=api_key,
+            base_url=f"{base_url}/compatible-mode/v1",
+            extra_body={"enable_thinking": False},
+        )
+
+    session = AgentSession[SpeakSessionData](
+        userdata=userdata,
+        llm=_llm(provider["llm_model"]),
+        tts=alibaba.AlibabaTTS(
+            api_key=api_key,
+            base_url=base_url,
+            model=provider["tts_model"],
+            voice=alibaba.qwen_voice(voice_id),
+            language=target_language,
+        ),
+        vad=ctx.proc.userdata.get("vad_patient") or silero.VAD.load(min_silence_duration=ALIBABA_TURN_SILENCE_SECONDS),
+        stt=alibaba.AlibabaSTT(
+            api_key=api_key,
+            base_url=base_url,
+            model=provider["asr_model"],
+            language=target_language,
+        ),
+    )
+    return session, _llm(provider.get("observer_model") or provider["llm_model"])
+
 
 if __name__ == "__main__":
     agents.cli.run_app(server)

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.shared import llm
 from app.accounts.deps import CurrentUser
 from app.accounts.models import User
 from app.db import SessionLocal, get_session
@@ -553,7 +554,7 @@ async def generate_lesson(
         except ValidationError as exc:
             raise HTTPException(status_code=400, detail=exc.message)
 
-        openrouter_key = (await keys(Provider.openrouter)).value
+        openrouter_key = await llm.api_key(keys)
         stt_keys = await _azure_keys(keys, req.app.state.stt_provider_name, required=False)
         stt_provider = req.app.state.stt_provider
         job_id = await register_job(id_prefix="lesson", user_id=user.id)
@@ -572,7 +573,7 @@ async def generate_lesson(
     elif request.source == "blog":
         if not request.blog_url and not request.blog_text:
             raise HTTPException(status_code=400, detail="blog_url or blog_text is required for source 'blog'")
-        openrouter_key = (await keys(Provider.openrouter)).value
+        openrouter_key = await llm.api_key(keys)
         tts_keys: TTSKeys = {**await _azure_keys(keys, req.app.state.tts_provider_name)}
         if settings.minimax_api_key:
             tts_keys["minimax_api_key"] = settings.minimax_api_key
@@ -621,7 +622,7 @@ async def generate_lesson_upload(
     if not languages:
         raise HTTPException(status_code=400, detail="translation_languages must not be empty")
 
-    openrouter_key = (await keys(Provider.openrouter)).value
+    openrouter_key = await llm.api_key(keys)
     stt_keys = await _azure_keys(keys, req.app.state.stt_provider_name)
     stt_provider = req.app.state.stt_provider
     job_id = await register_job(id_prefix="lesson", user_id=user.id)

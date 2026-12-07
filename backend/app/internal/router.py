@@ -22,6 +22,31 @@ def require_internal_token(authorization: Annotated[str | None, Header()] = None
 router = APIRouter(prefix="/api/internal", dependencies=[Depends(require_internal_token)])
 
 
+@router.get("/speak-sessions/{session_id}/provider")
+async def speak_session_provider(
+    session_id: str, request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> dict[str, str]:
+    """What the LiveKit agent needs to run this session: the provider, its key and models."""
+    live = await session.get(SpeakLiveSession, session_id)
+    if live is None or live.created_at < datetime.now(UTC) - SESSION_TTL:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown speak session")
+    if settings.speak_provider == "alibaba":
+        if not settings.dashscope_api_key:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="No Alibaba key configured")
+        return {
+            "provider": "alibaba",
+            "api_key": settings.dashscope_api_key,
+            "base_url": settings.dashscope_base_url.rstrip("/"),
+            "llm_model": settings.alibaba_speak_model,
+            "observer_model": settings.alibaba_speak_observer_model,
+            "asr_model": settings.alibaba_speak_asr_model,
+            "tts_model": settings.alibaba_speak_tts_model,
+            "source": "env",
+        }
+    resolved = await resolve_provider_key(session, live.user_id, Provider.google, request.scope["route"].path)
+    return {"provider": "google", "google_key": resolved.value, "source": resolved.source}
+
+
 @router.get("/speak-sessions/{session_id}/google-key")
 async def speak_session_google_key(
     session_id: str, request: Request, session: Annotated[AsyncSession, Depends(get_session)]
