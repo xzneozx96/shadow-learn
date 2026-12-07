@@ -149,3 +149,35 @@ async def test_call_llm_no_longer_hits_google_directly(monkeypatch):
 
     await _call_llm("seed", "k")
     assert google_route.call_count == 0
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_alibaba_speak_provider_calls_dashscope_without_a_google_key(monkeypatch):
+    from app.settings import settings
+
+    monkeypatch.setattr(settings, "speak_provider", "alibaba")
+    monkeypatch.setattr(settings, "dashscope_api_key", "dashscope-key")
+    monkeypatch.setattr(settings, "dashscope_base_url", "https://dashscope-intl.aliyuncs.com")
+    route = respx.post("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions").respond(
+        200, json={"choices": [{"message": {"content": json.dumps(_well_formed_payload())}}]}
+    )
+
+    raw = await _call_llm("Make a scene.", None)
+
+    assert raw["title"] == "Đặt món ramen"
+    sent = json.loads(route.calls.last.request.content)
+    assert route.calls.last.request.headers["Authorization"] == "Bearer dashscope-key"
+    assert sent["model"] == settings.alibaba_speak_scene_model
+    assert sent["enable_thinking"] is False
+    assert sent["response_format"] == {"type": "json_object"}
+
+
+@pytest.mark.asyncio
+async def test_alibaba_speak_provider_without_a_key_is_a_generation_error(monkeypatch):
+    from app.settings import settings
+
+    monkeypatch.setattr(settings, "speak_provider", "alibaba")
+    monkeypatch.setattr(settings, "dashscope_api_key", None)
+    with pytest.raises(GenerationError, match="DASHSCOPE"):
+        await _call_llm("Make a scene.", None)

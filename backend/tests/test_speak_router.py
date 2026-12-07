@@ -243,3 +243,21 @@ async def test_session_start_prunes_the_callers_expired_sessions(client, db_sess
 
     ids = set((await db_session.scalars(select(SpeakLiveSession.session_id))).all())
     assert ids == {"session-recent", resp.json()["session_id"]}
+
+
+async def test_session_start_on_alibaba_needs_no_google_key(client, monkeypatch):
+    monkeypatch.setattr(settings, "speak_provider", "alibaba")
+    monkeypatch.setattr(settings, "google_api_key", None)
+    monkeypatch.setattr(settings, "livekit_api_key", "lk-key")
+    monkeypatch.setattr(settings, "livekit_api_secret", "lk-secret-" + "s" * 32)
+    captured = {}
+
+    async def _gen(*args, **kwargs):
+        captured.update(kwargs)
+        return _sample_config(id="ordering_food")
+
+    with patch("app.speak.router._generate_situation", side_effect=_gen):
+        resp = await client.post("/api/speak/session-start", json=_START)
+
+    assert resp.status_code == 200, resp.text
+    assert captured["google_key"] is None

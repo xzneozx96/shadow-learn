@@ -15,8 +15,8 @@ from typing import Awaitable, Callable, List
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from app.shared import llm
 from app.lessons.services.romanization_provider import RomanizationProvider
-from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
 from app.shared.language_config import get_language_config
 
@@ -210,19 +210,19 @@ def _make_batch_runner(
         async with semaphore:
             async with httpx.AsyncClient(timeout=180.0) as client:
                 response = await client.post(
-                    settings.openrouter_chat_url,
+                    llm.chat_url(),
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
                     },
-                    json={
-                        "model": settings.openrouter_structured_model,
+                    json=llm.adapt_payload({
+                        "model": llm.structured_model(),
                         "messages": [{"role": "user", "content": prompt}],
                         "response_format": response_format,
                         "temperature": 0.5,
                         "max_tokens": 65000,
                         "reasoning": {"effort": "none"},
-                    },
+                    }),
                 )
         response.raise_for_status()
         body = response.json()

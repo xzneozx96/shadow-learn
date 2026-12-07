@@ -11,10 +11,9 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.shared import llm
 from app.catalog import service as catalog
-from app.keys.models import Provider
 from app.keys.service import ProviderKeys
-from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
 from app.vocab.prompt import (
     SYSTEM_PROMPT,
@@ -48,7 +47,7 @@ async def generate_breakdown_story(req: BreakdownStoryRequest, keys: ProviderKey
         if cached is not None:
             return BreakdownStoryResponse(**cached)
 
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
 
     user_prompt = build_story_prompt(
         word=req.word,
@@ -59,7 +58,7 @@ async def generate_breakdown_story(req: BreakdownStoryRequest, keys: ProviderKey
     )
 
     payload = {
-        "model": settings.openrouter_agent_model,
+        "model": llm.agent_model(),
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
@@ -75,9 +74,9 @@ async def generate_breakdown_story(req: BreakdownStoryRequest, keys: ProviderKey
     async def _call() -> str:
         async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         if resp.status_code >= 500:
             raise RetryableError(f"OpenRouter {resp.status_code}")

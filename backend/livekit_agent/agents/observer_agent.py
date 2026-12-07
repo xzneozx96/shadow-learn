@@ -681,9 +681,15 @@ class ObserverAgent:
             return self._fallback_evaluation()
 
         try:
-            result = json.loads(response.strip())
-            return result
+            return json.loads(response.strip())
         except json.JSONDecodeError:
+            # Some models wrap the JSON in a ```json fence or a sentence.
+            start, end = response.find("{"), response.rfind("}") + 1
+            if start != -1 and end > start:
+                try:
+                    return json.loads(response[start:end])
+                except json.JSONDecodeError:
+                    pass
             return self._fallback_evaluation()
 
     def _fallback_evaluation(self) -> dict | None:

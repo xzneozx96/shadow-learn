@@ -8,6 +8,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from app.shared import llm
 from app.catalog import service as catalog
 from app.job_store import (
     clear_keyed_job,
@@ -17,7 +18,7 @@ from app.job_store import (
     get_job_for_key,
     kick_off_keyed_job,
 )
-from app.settings import settings
+from app.settings import settings  # noqa: F401  (tests patch the operator key through svc.settings)
 from app.shared._retry import RetryableError, http_retry
 from app.tips.schemas import (
     StudioCards,
@@ -104,11 +105,12 @@ async def _call_openrouter(*, prompt: str, schema_name: str) -> dict[str, Any]:
     the shared retry decorator picks it up. Network 429/502/503/504 + timeouts
     are also retryable per the decorator's predicate.
     """
-    if not settings.openrouter_api_key:
-        raise RuntimeError("OPENROUTER_API_KEY not configured")
+    api_key = llm.operator_api_key()
+    if not api_key:
+        raise RuntimeError("SHADOWLEARN_DASHSCOPE_API_KEY not configured" if llm.is_alibaba() else "OPENROUTER_API_KEY not configured")
 
     payload: dict[str, Any] = {
-        "model": settings.openrouter_structured_model,
+        "model": llm.structured_model(),
         "messages": [{"role": "user", "content": prompt}],
         "response_format": {"type": "json_object"},
         "max_tokens": 65000,
@@ -123,12 +125,12 @@ async def _call_openrouter(*, prompt: str, schema_name: str) -> dict[str, Any]:
     async def _call() -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={
-                    "Authorization": f"Bearer {settings.openrouter_api_key}",
+                    "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         # Let @http_retry catch 429/5xx and retry; raise immediately on others.
         resp.raise_for_status()

@@ -6,9 +6,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from app.keys.models import Provider
+from app.shared import llm
 from app.keys.service import ProviderKeys
-from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
 from app.shared.language_config import get_language_config
 
@@ -133,7 +132,7 @@ def _build_pronunciation_prompt(words: list[WordInput], count: int, lang_cfg: di
 @router.post("/generate", response_model=QuizResponse)
 async def generate_quiz(req: QuizRequest, keys: ProviderKeys):
     lang_cfg = get_language_config(req.source_language)
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
 
     if req.exercise_type == "cloze":
         prompt = _build_cloze_prompt(req.words, req.story_count, lang_cfg)
@@ -150,7 +149,7 @@ async def generate_quiz(req: QuizRequest, keys: ProviderKeys):
     response_format = _CLOZE_JSON_SCHEMA if req.exercise_type == "cloze" else _PRONUNCIATION_JSON_SCHEMA
 
     payload = {
-        "model": settings.openrouter_structured_model,
+        "model": llm.structured_model(),
         "messages": [
             {"role": "system", "content": f"You are a {lang_cfg['language_name']} teacher creating learning exercises."},
             {"role": "user", "content": prompt},
@@ -164,9 +163,9 @@ async def generate_quiz(req: QuizRequest, keys: ProviderKeys):
     async def _call() -> dict:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         resp.raise_for_status()
         body = resp.json()

@@ -49,3 +49,24 @@ async def test_shared_keys_report_a_missing_env_key(provider_env, monkeypatch):
         response = await client.get("/api/config")
 
     assert response.json()["shared_keys"] == {"openrouter": False, "azure_speech": False, "google": True}
+
+
+@pytest.mark.asyncio
+async def test_config_reports_llm_provider_and_server_keys(monkeypatch):
+    from app.main import app
+    from app.settings import settings
+
+    app.state.stt_provider_name = "alibaba"
+    app.state.tts_provider_name = "minimax"
+    monkeypatch.setattr(settings, "llm_provider", "alibaba")
+    monkeypatch.setattr(settings, "dashscope_api_key", "dashscope-key")
+    monkeypatch.setattr(settings, "deepgram_api_key", None)
+    monkeypatch.setattr(settings, "minimax_api_key", "minimax-key")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        data = (await client.get("/api/config")).json()
+
+    assert data["llm_provider"] == "alibaba"
+    assert data["speak_provider"] == settings.speak_provider
+    assert data["server_keys"] == {"alibaba": True, "deepgram": False, "minimax": True}
+    assert "dashscope-key" not in str(data)

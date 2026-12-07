@@ -6,9 +6,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from app.keys.models import Provider
+from app.shared import llm
 from app.keys.service import ProviderKeys
-from app.settings import settings
 from app.shared._retry import RetryableError, http_retry
 
 logger = logging.getLogger(__name__)
@@ -113,7 +112,7 @@ _GRADE_SENTENCE_JSON_SCHEMA = {
 
 async def _call_openrouter(api_key: str, messages: list[dict], response_format: dict) -> dict:
     payload = {
-        "model": settings.openrouter_structured_model,
+        "model": llm.structured_model(),
         "messages": messages,
         "temperature": 0.5,
         "response_format": response_format,
@@ -124,9 +123,9 @@ async def _call_openrouter(api_key: str, messages: list[dict], response_format: 
     async def _call() -> dict:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                settings.openrouter_chat_url,
+                llm.chat_url(),
                 headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
+                json=llm.adapt_payload(payload),
             )
         resp.raise_for_status()
         body = resp.json()
@@ -146,7 +145,7 @@ async def _call_openrouter(api_key: str, messages: list[dict], response_format: 
 
 @router.post("/passage", response_model=PassageResponse)
 async def generate_passage(req: PassageRequest, keys: ProviderKeys):
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
     word_list = ", ".join(f"{w.hanzi} ({w.meaning})" for w in req.words)
     messages = [
         {"role": "system", "content": "You are a Chinese teacher creating reading passages for Vietnamese learners."},
@@ -162,7 +161,7 @@ async def generate_passage(req: PassageRequest, keys: ProviderKeys):
 
 @router.post("/grade-passage", response_model=GradePassageResponse)
 async def grade_passage(req: GradePassageRequest, keys: ProviderKeys):
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
     messages = [
         {"role": "system", "content": "You are a Chinese teacher grading a Vietnamese learner's translation."},
         {"role": "user", "content": (
@@ -178,7 +177,7 @@ async def grade_passage(req: GradePassageRequest, keys: ProviderKeys):
 
 @router.post("/grade-sentence", response_model=GradeSentenceResponse)
 async def grade_sentence(req: GradeSentenceRequest, keys: ProviderKeys):
-    api_key = (await keys(Provider.openrouter)).value
+    api_key = await llm.api_key(keys)
     messages = [
         {"role": "system", "content": "You are a Chinese teacher grading a Vietnamese learner's sentence."},
         {"role": "user", "content": (

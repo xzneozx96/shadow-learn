@@ -30,9 +30,34 @@ class Settings(BaseSettings):
     openrouter_fallback_models: list[str] = []
     # env: SHADOWLEARN_OPENROUTER_FALLBACK_MODELS
     # Set as JSON array: '["google/gemini-2.0-flash-001","anthropic/claude-haiku-4-5"]'
+    # Which chat-completions API serves every LLM call (app/shared/llm.py).
+    # openrouter: the openrouter_* settings and the OpenRouter key (a user's own, then the env key).
+    # alibaba: Alibaba Model Studio's OpenAI-compatible mode, the alibaba_* models and the env DashScope key.
+    llm_provider: Literal["openrouter", "alibaba"] = "openrouter"  # env: SHADOWLEARN_LLM_PROVIDER
+    dashscope_api_key: str | None = None  # env: SHADOWLEARN_DASHSCOPE_API_KEY; a key from the region of dashscope_base_url
+    dashscope_base_url: str = "https://dashscope-intl.aliyuncs.com"  # env: SHADOWLEARN_DASHSCOPE_BASE_URL; Singapore
+    # Must enforce json_schema: qwen3.5-flash and qwen3.5-plus accept it but ignore the field names.
+    alibaba_structured_model: str = "qwen-flash"  # env: SHADOWLEARN_ALIBABA_STRUCTURED_MODEL
+    alibaba_agent_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_AGENT_MODEL
+    alibaba_vision_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_VISION_MODEL
+    alibaba_fallback_models: list[str] = []  # env: SHADOWLEARN_ALIBABA_FALLBACK_MODELS='["qwen-plus"]'
+    alibaba_max_output_tokens: int = Field(default=32768, gt=0)  # env: SHADOWLEARN_ALIBABA_MAX_OUTPUT_TOKENS
+    alibaba_asr_model: str = "qwen-audio-3.1-asr-flash"  # env: SHADOWLEARN_ALIBABA_ASR_MODEL; needs word timestamps
+    # Who serves Speak with AI: google (Gemini + Speechmatics, the Google key) or alibaba
+    # (Qwen chat, ASR and TTS with the DashScope key). LiveKit carries the audio either way.
+    speak_provider: Literal["google", "alibaba"] = "google"  # env: SHADOWLEARN_SPEAK_PROVIDER
+    alibaba_speak_model: str = "qwen-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_MODEL; the persona's replies, low latency
+    # Grammar notes, suggestions, translations and the evaluation run beside the conversation,
+    # so accuracy beats speed: qwen-flash garbled Vietnamese feedback where qwen3.7-plus did not.
+    alibaba_speak_observer_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_SPEAK_OBSERVER_MODEL
+    # Scene generation, once per session start: qwen-flash wrote the opening line in the
+    # interface language; qwen3.7-plus kept it in the target language and fit the level.
+    alibaba_speak_scene_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_SPEAK_SCENE_MODEL
+    alibaba_speak_asr_model: str = "qwen3-asr-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_ASR_MODEL; short turns
+    alibaba_speak_tts_model: str = "qwen3-tts-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_TTS_MODEL
     minimax_tts_url: str = "https://api.minimax.io/v1/t2a_v2"
     tts_provider: str = "minimax"  # env: SHADOWLEARN_TTS_PROVIDER; values: azure | minimax
-    stt_provider: str = "deepgram"  # env: SHADOWLEARN_STT_PROVIDER; values: deepgram | azure | gladia
+    stt_provider: str = "deepgram"  # env: SHADOWLEARN_STT_PROVIDER; values: deepgram | azure | gladia | alibaba
     ytdlp_cookies_file: str = ""  # env: SHADOWLEARN_YTDLP_COOKIES_FILE; path to Netscape cookies.txt
     ytdlp_proxy: str = ""  # env: SHADOWLEARN_YTDLP_PROXY; e.g. http://user:pass@brd.superproxy.io:22225
     ytdlp_bgutil_url: str = ""  # env: SHADOWLEARN_YTDLP_BGUTIL_URL; e.g. http://bgutil-provider:4416
