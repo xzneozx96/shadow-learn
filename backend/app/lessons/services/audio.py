@@ -122,6 +122,7 @@ def _get_youtube_metadata_blocking(video_id: str) -> dict:
             "subtitles": dict(info.get("subtitles") or {}),
             "automatic_captions": dict(info.get("automatic_captions") or {}),
             "language": info.get("language") or info.get("original_language"),
+            "title": (info.get("title") or "").strip(),
         }
 
 
@@ -145,7 +146,7 @@ async def extract_audio_from_upload(video_path: Path) -> Path:
 
 
 async def get_youtube_metadata(video_id: str) -> dict:
-    """Return YouTube metadata: {"duration": float, "subtitles": dict}."""
+    """Return YouTube metadata: duration, subtitles, automatic_captions, language and title."""
     logger.info("[pipeline] get_youtube_metadata: start video_id=%s", video_id)
     t0 = time.monotonic()
     meta = await asyncio.to_thread(_get_youtube_metadata_blocking, video_id)

@@ -132,6 +132,18 @@ async def test_get_youtube_metadata_returns_duration_and_subtitles():
 
 
 @pytest.mark.asyncio
+async def test_get_youtube_metadata_returns_the_video_title():
+    fake_ydl = MagicMock()
+    fake_ydl.__enter__.return_value = fake_ydl
+    fake_ydl.__exit__.return_value = False
+    fake_ydl.extract_info.return_value = {"duration": 1.0, "title": "  第一课：你好  "}
+
+    with patch("app.lessons.services.audio.yt_dlp.YoutubeDL", return_value=fake_ydl):
+        result = await get_youtube_metadata("vid123")
+    assert result["title"] == "第一课：你好"
+
+
+@pytest.mark.asyncio
 async def test_get_youtube_metadata_drops_process_false():
     """The subtitle dict is only populated during processing — must NOT pass process=False."""
     captured: dict = {}

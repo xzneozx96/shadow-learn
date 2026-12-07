@@ -244,6 +244,15 @@ async def _shared_pipeline(
     logger.info("[pipeline] shared_pipeline: complete in %.1fs total", time.monotonic() - t_pipeline)
 
 
+_MAX_TITLE_CHARS = 200  # the rename endpoint's limit
+
+
+def youtube_lesson_title(meta: dict, video_id: str) -> str:
+    """The video's own title, or a placeholder naming the video ID when YouTube gives none."""
+    title = (meta.get("title") or "").strip()[:_MAX_TITLE_CHARS].strip()
+    return title or f"YouTube Video ({video_id})"
+
+
 async def _process_youtube_lesson(
     request: LessonRequest,
     video_id: str,
@@ -324,7 +333,7 @@ async def _process_youtube_lesson(
             audio_path = None
 
         source_url = f"https://www.youtube.com/watch?v={video_id}"
-        title = f"YouTube Video ({video_id})"
+        title = youtube_lesson_title(meta, video_id)
 
         await _shared_pipeline(
             job_id,

@@ -328,6 +328,44 @@ async def test_youtube_lesson_uses_manual_subtitle_when_available(stored_user, a
     assert captured_segments["segs"][0]["text"] == "你好世界"
 
 
+async def _title_of_youtube_lesson(stored_user, app_s3, meta: dict) -> str:
+    from app.lessons.router import _process_youtube_lesson
+
+    job_id = await register_job(id_prefix="lesson", user_id=stored_user.id)
+    captured = {}
+
+    async def fake_shared(job_id, segments, languages, key, title, *args, **kwargs):
+        captured["title"] = title
+        await complete_job(job_id, {"lesson": {"segments": []}})
+
+    with (
+        patch("app.lessons.router.get_youtube_metadata", new=AsyncMock(return_value=meta)),
+        patch("app.lessons.router.download_youtube_video", new=AsyncMock(return_value=Path("/tmp/shadowlearn/vid.mp4"))),
+        patch("app.lessons.router.download_subtitle_vtt", new=AsyncMock(return_value=_FAKE_VTT_BODY)),
+        patch("app.lessons.router._shared_pipeline", side_effect=fake_shared),
+    ):
+        await _process_youtube_lesson(_make_youtube_request("zh-CN"), "abc123", job_id, AsyncMock(), "sk-test", {}, stored_user.id, app_s3)
+    return captured["title"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_youtube_lesson_is_named_after_the_video(stored_user, app_s3):
+    meta = {"duration": 30.0, "subtitles": {"zh-Hans": [{"ext": "vtt"}]}, "title": "第一课：你好"}
+    assert await _title_of_youtube_lesson(stored_user, app_s3, meta) == "第一课：你好"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_youtube_lesson_title_falls_back_to_the_video_id(stored_user, app_s3):
+    meta = {"duration": 30.0, "subtitles": {"zh-Hans": [{"ext": "vtt"}]}, "title": ""}
+    assert await _title_of_youtube_lesson(stored_user, app_s3, meta) == "YouTube Video (abc123)"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_youtube_lesson_title_is_cut_to_200_characters(stored_user, app_s3):
+    meta = {"duration": 30.0, "subtitles": {"zh-Hans": [{"ext": "vtt"}]}, "title": "长" * 250}
+    assert await _title_of_youtube_lesson(stored_user, app_s3, meta) == "长" * 200
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_youtube_lesson_falls_back_to_stt_when_no_manual_track(stored_user, app_s3):
     """No manual subtitle in source_language → existing STT pipeline runs."""
