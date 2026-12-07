@@ -37,9 +37,10 @@ class Settings(BaseSettings):
     dashscope_api_key: str | None = None  # env: SHADOWLEARN_DASHSCOPE_API_KEY; a key from the region of dashscope_base_url
     dashscope_base_url: str = "https://dashscope-intl.aliyuncs.com"  # env: SHADOWLEARN_DASHSCOPE_BASE_URL; Singapore
     # Must enforce json_schema: qwen3.5-flash and qwen3.5-plus accept it but ignore the field names.
-    alibaba_structured_model: str = "qwen-flash"  # env: SHADOWLEARN_ALIBABA_STRUCTURED_MODEL
-    alibaba_agent_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_AGENT_MODEL
-    alibaba_vision_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_VISION_MODEL
+    # qwen3.7-flash enforces it and is the cheapest (Dec 2026: $0.03 in / $0.13 out per 1M tokens up to 32K).
+    alibaba_structured_model: str = "qwen3.7-flash"  # env: SHADOWLEARN_ALIBABA_STRUCTURED_MODEL
+    alibaba_agent_model: str = "qwen3.7-flash"  # env: SHADOWLEARN_ALIBABA_AGENT_MODEL
+    alibaba_vision_model: str = "qwen3.7-flash"  # env: SHADOWLEARN_ALIBABA_VISION_MODEL
     alibaba_fallback_models: list[str] = []  # env: SHADOWLEARN_ALIBABA_FALLBACK_MODELS='["qwen-plus"]'
     alibaba_max_output_tokens: int = Field(default=32768, gt=0)  # env: SHADOWLEARN_ALIBABA_MAX_OUTPUT_TOKENS
     alibaba_asr_model: str = "qwen-audio-3.1-asr-flash"  # env: SHADOWLEARN_ALIBABA_ASR_MODEL; needs word timestamps
@@ -48,11 +49,11 @@ class Settings(BaseSettings):
     speak_provider: Literal["google", "alibaba"] = "google"  # env: SHADOWLEARN_SPEAK_PROVIDER
     alibaba_speak_model: str = "qwen-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_MODEL; the persona's replies, low latency
     # Grammar notes, suggestions, translations and the evaluation run beside the conversation,
-    # so accuracy beats speed: qwen-flash garbled Vietnamese feedback where qwen3.7-plus did not.
-    alibaba_speak_observer_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_SPEAK_OBSERVER_MODEL
+    # so accuracy beats speed: qwen-flash garbled Vietnamese feedback; qwen3.7-plus and qwen3.7-flash do not.
+    alibaba_speak_observer_model: str = "qwen3.7-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_OBSERVER_MODEL
     # Scene generation, once per session start: qwen-flash wrote the opening line in the
-    # interface language; qwen3.7-plus kept it in the target language and fit the level.
-    alibaba_speak_scene_model: str = "qwen3.7-plus"  # env: SHADOWLEARN_ALIBABA_SPEAK_SCENE_MODEL
+    # interface language; qwen3.7-plus and qwen3.7-flash keep it in the target language.
+    alibaba_speak_scene_model: str = "qwen3.7-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_SCENE_MODEL
     alibaba_speak_asr_model: str = "qwen3-asr-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_ASR_MODEL; short turns
     alibaba_speak_tts_model: str = "qwen3-tts-flash"  # env: SHADOWLEARN_ALIBABA_SPEAK_TTS_MODEL
     minimax_tts_url: str = "https://api.minimax.io/v1/t2a_v2"
