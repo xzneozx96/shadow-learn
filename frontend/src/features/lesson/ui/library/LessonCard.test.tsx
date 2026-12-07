@@ -1,5 +1,6 @@
 import type { LessonMeta } from '@/shared/types'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LessonCard } from '@/features/lesson/ui/library/LessonCard'
 
@@ -114,5 +115,25 @@ describe('lessonCard — done/in-progress toggle', () => {
   it('does not render done badge when isDone is undefined', () => {
     renderCard()
     expect(screen.queryByLabelText('Done')).toBeNull()
+  })
+})
+
+describe('lessonCard — full title tooltip', () => {
+  const tooltip = () => document.querySelector('[data-slot="tooltip-content"]')
+  const longTitle = 'Learn Chinese Colors & Shapes 🌈 | Easy Chinese Listening for Beginners (Level 1 · EP13)'
+
+  it('shows the full title when the card is hovered', async () => {
+    renderCard({ title: longTitle })
+    await userEvent.hover(screen.getByTestId('lesson-card-lesson_1-hover'))
+    await waitFor(() => expect(tooltip()?.textContent).toBe(longTitle), { timeout: 2000 })
+  })
+
+  it('shows no tooltip while the title is being edited', async () => {
+    renderCard({ title: longTitle })
+    fireEvent.click(screen.getByRole('button', { name: /lesson actions/i }))
+    fireEvent.click(await screen.findByText('Rename'))
+    await userEvent.hover(screen.getByTestId('lesson-card-lesson_1-hover'))
+    await new Promise(r => setTimeout(r, 900))
+    expect(tooltip()).toBeNull()
   })
 })
