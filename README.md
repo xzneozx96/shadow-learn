@@ -151,7 +151,7 @@ cd shadow-learn
 ### 2. Backend
 
 ```bash
-docker compose up -d postgres minio   # Postgres on 127.0.0.1:5435, MinIO on 127.0.0.1:9005
+docker compose up -d postgres seaweedfs   # Postgres on 127.0.0.1:5435, SeaweedFS S3 on 127.0.0.1:9005
 cd backend
 cp .env.example .env
 # Set SHADOWLEARN_ENCRYPTION_KEY (a Fernet key), SHADOWLEARN_JWT_SECRET and
@@ -196,11 +196,18 @@ ShadowLearn uses third-party APIs for speech and AI features. The operator sets 
 
 ```bash
 cp backend/.env.example backend/.env
-# Edit backend/.env as needed
-docker compose up --build
+# In backend/.env set the encryption key and JWT secrets (see step 2 above),
+# SHADOWLEARN_PUBLIC_APP_URL=http://localhost:1809 and
+# SHADOWLEARN_FRONTEND_ORIGIN_ALLOWLIST='["http://localhost:1809","http://127.0.0.1:1809"]'
+printf '# Netscape HTTP Cookie File\n' > backend/youtube_cookies.txt
+docker compose up -d --build
 ```
 
-The app will be available at `http://localhost`.
+The app is available at `http://localhost:1809`. nginx serves the frontend there and passes `/api/` to the backend. Every service has `restart: unless-stopped`, so the stack comes back after a reboot as long as Docker starts at boot. Postgres and SeaweedFS keep their data in the `pgdata` and `s3data` volumes.
+
+The speak agent is optional. Fill in `backend/livekit_agent/.env` (LiveKit keys, and an `INTERNAL_TOKEN` equal to the backend's `SHADOWLEARN_OFFSHORE_INTERNAL_TOKEN`) and the `SHADOWLEARN_LIVEKIT_*` settings in `backend/.env`, then start it with `docker compose --profile speak up -d`. By default Speak runs on Gemini and Speechmatics; `SHADOWLEARN_SPEAK_PROVIDER=alibaba` runs it on Qwen chat, ASR and TTS with the DashScope key instead.
+
+`backend/youtube_cookies.txt` must exist as a file: if it is missing, Docker creates a folder in its place. The header line alone means "no cookies". Export real YouTube cookies into it only if YouTube blocks downloads.
 
 ---
 
@@ -214,7 +221,7 @@ The app will be available at `http://localhost`.
 
 **Backend**
 
-The backend needs Postgres, MinIO (or another S3 store), and one uvicorn worker. See `docs/deploy-server-migration.md` for the env, nginx, and compose settings a deploy needs.
+The backend needs Postgres, an S3 store (SeaweedFS locally, MinIO in the China compose), and one uvicorn worker. See `docs/deploy-server-migration.md` for the env, nginx, and compose settings a deploy needs.
 
 ---
 
